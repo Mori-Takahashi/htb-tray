@@ -168,3 +168,22 @@ def test_config_private_and_preserves_existing_values():
     cfg["update_skip"] = "2.0.0"
     assert core.CONF_FILE.stat().st_mode & 0o777 == 0o600
     assert core.Config()["recent"] == ["profile.ovpn"]
+
+
+def test_vpn_status_prefers_usable_tunnel_address(monkeypatch):
+    def interface(name, state, *ips):
+        return {"ifname": name, "operstate": state,
+                "addr_info": [{"family": "inet", "local": ip} for ip in ips]}
+
+    links = [interface("eth0", "UP", "192.0.2.1"),
+             interface("tun0", "DOWN", "192.0.2.2"),
+             interface("tap0", "UP", None, "invalid", "127.0.0.1"),
+             interface("tun1", "UNKNOWN", "198.51.100.8")]
+
+    def read(*args, **kwargs):
+        return core.subprocess.CompletedProcess(args, 0, stdout=json.dumps(links))
+
+    monkeypatch.setattr(core.subprocess, "run", read)
+    assert core.vpn_status() == ("tun1", "198.51.100.8")
+    links.pop()
+    assert core.vpn_status() == (None, None)

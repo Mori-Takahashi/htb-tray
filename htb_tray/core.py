@@ -54,7 +54,7 @@ class Config:
                 "language": "auto", "update_check": True, "update_last_check": 0.0,
                 "update_skip": "", "auto_reconnect": False, "listener_port": 4444,
                 "templates": None,  # None = use DEFAULT_TEMPLATES
-                "legacy_migrated": False}
+                "legacy_migrated": False, "show_splash": True}
 
     def __init__(self):
         self.data = copy.deepcopy(self.DEFAULTS)
@@ -336,10 +336,17 @@ def vpn_status():
                              text=True, timeout=3).stdout
         for iface in json.loads(out or "[]"):
             name = iface.get("ifname", "")
-            if name.startswith(("tun", "tap")):
-                for a in iface.get("addr_info", []):
-                    if a.get("family") == "inet":
-                        return name, a.get("local")
+            if not name.startswith(("tun", "tap")) or iface.get("operstate") == "DOWN":
+                continue
+            for addr in iface.get("addr_info", []):
+                if addr.get("family") != "inet":
+                    continue
+                try:
+                    ip = ipaddress.IPv4Address(addr.get("local"))
+                except ValueError:
+                    continue
+                if not (ip.is_loopback or ip.is_unspecified or ip.is_link_local):
+                    return name, str(ip)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
     return None, None
@@ -347,6 +354,8 @@ def vpn_status():
 
 def openvpn_pids():
     pids = []
+    if not Path("/proc").is_dir():
+        return []
     for p in Path("/proc").iterdir():
         if p.name.isdigit():
             try:

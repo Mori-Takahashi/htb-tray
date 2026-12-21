@@ -4,7 +4,7 @@ Die Menünamen beziehen sich auf die deutsche Linux-Oberfläche. Verwende eine T
 
 ## Installation und Ersteinrichtung
 
-- [ ] `sudo apt install ./htb-tray_1.0.0_all.deb` → Installation ohne Fehler, `htb-tray --version` zeigt die Version.
+- [ ] `sudo apt install ./htb-tray_2.0.0_all.deb` → Installation ohne Fehler, `htb-tray --version` zeigt die Version.
 - [ ] `htb-tray &` starten → Tray-Icon erscheint im XFCE-Panel.
 - [ ] Erster Start → Einrichtungsdialog („Willkommen") mit Sprache, Passwortlos, Autostart, Super+H, Update-Prüfung erscheint; nach „OK" erscheint er nicht mehr.
 - [ ] Sprache auf „Automatisch" bei deutscher Systemsprache → Oberfläche ist Deutsch.
@@ -29,11 +29,18 @@ Die Menünamen beziehen sich auf die deutsche Linux-Oberfläche. Verwende eine T
 - [ ] Kopier-Vorlagen: Tray → Hosts → Box → „Befehl kopieren" → Befehl in der Zwischenablage, `{ip}`/`{host}` ersetzt; Vorlage mit `{tun}` ist ohne VPN als „(VPN?)" markiert/ausgegraut.
 - [ ] Vorlage bearbeiten (Einstellungen → Vorlagen für Befehle kopieren) → geänderte Vorlage erscheint im Menü.
 
+## Start und Diagnose
+
+- [ ] Beim normalen Start verschwindet der Startbildschirm nach etwa einer Sekunde. Nach Deaktivierung unter Allgemein bleibt er beim nächsten Start aus.
+- [ ] Strg+K zeigt neun lokale Vorlagen. Alt+N und Alt+C öffnen die jeweilige Gruppe.
+- [ ] Suche nach IPv6, ändere den lokalen Port und prüfe die Zwischenablage mit Strg+1 und Strg+2. Es wird kein Terminal geöffnet.
+- [ ] Eigene Vorlagen und der gespeicherte Port sind nach Schließen der Diagnose unverändert.
+
 ## VPN
 
 - [ ] `.ovpn` aufs Hosts-Fenster ziehen (Drag & Drop) → VPN verbindet, Status „VPN verbunden".
 - [ ] Tray → Verbinden → Profil wählen → verbindet; Hosts-Fenster zeigt ● VPN verbunden, tun-Interface/IP, Profilname und Dauer.
-- [ ] „tun-IP kopieren" → `htb-tray ip` und Zwischenablage zeigen dieselbe IP.
+- [ ] Strg+I oder „tun-IP kopieren" → `htb-tray ip` und Zwischenablage zeigen dieselbe IP.
 - [ ] Kopier-Vorlage mit `{tun}` ist jetzt aktiv und enthält die tun-IP und den Port.
 - [ ] „Trennen" → VPN weg, Status „VPN getrennt", kein Auto-Reconnect.
 - [ ] Auto-Reconnect (Passwortlos AN, Option an), VPN verbunden, `sudo pkill openvpn` → Meldungen „verbinde neu (Versuch n/3)", Verbindung steht wieder.

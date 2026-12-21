@@ -21,7 +21,7 @@ Or manually, from the [releases page](https://github.com/Mori-Takahashi/htb-tray
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS
-sudo apt install ./htb-tray_1.0.0_all.deb
+sudo apt install ./htb-tray_2.0.0_all.deb
 htb-tray &
 ```
 
@@ -48,6 +48,8 @@ Super+H shortcut at the installed package. The package itself moves the user fro
 
 ## Usage
 
+![htb-tray 2.0 with a sample VPN address and four example hosts](docs/dashboard-en.png)
+
 | Action | How |
 |---|---|
 | Hosts window | Left-click the tray icon |
@@ -63,7 +65,28 @@ Super+H shortcut at the installed package. The package itself moves the user fro
 | Auto-reconnect | Settings → "Reconnect VPN automatically when it drops" (needs passwordless mode; 3 attempts) |
 | Updates / version | Right-click → "Check for updates" / "About htb-tray" |
 
-The hosts window shows the connection (profile and duration) at the top.
+The dashboard refreshes every two seconds and shows the first usable IPv4 on a tun or tap
+adapter. Check the displayed interface if you use multiple VPNs. Connections started from
+htb-tray also show the profile and duration. Disable the short startup screen under
+**Settings → General**.
+
+### Hosts window shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+I | Copy your VPN address |
+| Ctrl+K | Open local diagnostics |
+| Alt+N / Alt+C | Open Nmap / Netcat shortcuts |
+| Ctrl+L / Ctrl+N | Focus IP / hostname |
+| Ctrl+Shift+L / Ctrl+, | Open VPN log / settings |
+
+Local diagnostics is also in the tray menu. Nine shortcuts cover help, version, local
+interfaces and single-port TCP checks on your own machine. Search with **Ctrl+F**.
+Click a row or press **Ctrl+1** through **Ctrl+9** to copy a visible command. **Enter**
+in search copies the first match. The app never runs these commands. The port defaults
+to the value in **Settings → Copy command templates** and can be changed for the current
+dialog. Running commands yourself requires the corresponding tool (Nmap or OpenBSD
+Netcat for the IPv6 example).
 
 **Input tricks** (in the hostnames field):
 
@@ -168,8 +191,11 @@ users. Legacy script installations need the one-time migration described above.
 ## Windows 10/11 x64 preview
 
 Download the Windows installer and `SHA256SUMS` from the same [release](https://github.com/Mori-Takahashi/htb-tray/releases).
-Compare `Get-FileHash .\htb-tray_1.0.0_windows_x64.exe` in PowerShell with the matching line.
+Compare `Get-FileHash .\htb-tray_2.0.0_windows_x64.exe` in PowerShell with the matching line.
 Run the verified, unsigned installer as your regular user.
+
+Middle-click the tray icon to copy the current VPN address. The “Copy local diagnostics”
+menu includes Nmap, Ncat and ipconfig commands.
 
 The Windows companion shows and copies the first active OpenVPN, TAP-Windows or Wintun IPv4 address.
 Adapter detection does not prove an HTB connection. Double-click to open OpenVPN GUI (installed

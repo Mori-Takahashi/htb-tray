@@ -17,6 +17,7 @@ from .log_window import LogWindow
 from .quick_add import QuickAdd
 from .settings import SettingsDialog
 from .theme import copy_text, make_icon
+from .tools import ToolsDialog
 from .update_dialog import UpdateChecker
 
 
@@ -32,6 +33,7 @@ class Tray:
         self._sig = None
         self.window = None
         self.logwin = None
+        self.tools = None
         self.quick = None
         self.settings = None
         self.before_restart = None  # set by run_gui: closes the single-instance socket
@@ -130,7 +132,7 @@ class Tray:
             m.addAction(tr("menu.copy_tun", ip=self.ip), self.copy_tun_ip)
         m.addSeparator()
 
-        sub = m.addMenu(tr("menu.connect"))
+        sub = self.profiles = m.addMenu(tr("menu.connect"))
         for p in ovpns:
             label = Path(p).name + ("   ✓" if self.cfg["recent"][:1] == [p] else "")
             sub.addAction(label, lambda p=p: self.connect_vpn(p))
@@ -142,6 +144,7 @@ class Tray:
         m.addAction(tr("menu.show_log"), self.show_log)
         m.addSeparator()
 
+        m.addAction(tr("tools.title"), lambda: self.show_tools())
         m.addAction(tr("menu.add_host"), self.quick_add)
         m.addAction(tr("menu.manage_hosts"), self.show_window)
         last = next((e for e in self.store.entries if e["ip"] == self.cfg["last_ip"]), None)
@@ -263,6 +266,11 @@ class Tray:
     def about(self):
         QMessageBox.about(None, tr("menu.about"),
                           tr("about.text", version=__version__, url=f"https://github.com/{updater.REPO}"))
+
+    def show_tools(self, group=0):
+        if not self.tools or not self.tools.isVisible():
+            self.tools = ToolsDialog(self.cfg["listener_port"])
+        self.tools.display(group)
 
     def show_log(self):
         if not self.logwin:
