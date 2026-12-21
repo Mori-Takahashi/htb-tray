@@ -1,0 +1,359 @@
+#!/usr/bin/python3 -I
+"""htb-tray-helper - privileged helper for htb-tray (runs as root via sudo/pkexec).
+
+Allows ONLY these fixed actions; all input is validated:
+  hosts-write                 JSON on stdin -> rewrite the managed block in /etc/hosts
+  vpn-start [--kill-others]   .ovpn on stdin -> sanitize -> start openvpn as a daemon
+  vpn-stop  [--all]           stop our own (or all) openvpn processes
+  passwordless on|off         add/remove the calling user to/from the htb-tray group
+"""
+import ipaddress
+import json
+import os
+import pwd
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOSTS = Path("/etc/hosts")
+BACKUP = Path("/etc/hosts.htb-tray.bak")
+BEGIN = "# >>> htb-tray managed >>>"
+END = "# <<< htb-tray managed <<<"
+
+GROUP = "htb-tray"
+RUN_DIR = Path("/run/htb-tray")
+OVPN = RUN_DIR / "client.ovpn"
+PIDF = RUN_DIR / "openvpn.pid"
+LOG = RUN_DIR / "openvpn.log"
+
+MAX_INPUT = 2_000_000
+HOST_RE = re.compile(r"^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,251}[A-Za-z0-9_])?$")
+PROTECTED_NAMES = {"localhost", "localhost.localdomain", "broadcasthost"}
+
+# Only these OpenVPN directives are taken from the .ovpn. Anything involving scripts,
+# plugins, file paths (read/write as root) or management sockets is dropped.
+ALLOWED = {
+    "client", "tls-client", "pull", "dev", "dev-type", "proto", "remote", "remote-random",
+    "port", "rport", "lport", "nobind", "float", "resolv-retry", "persist-key", "persist-tun",
+    "persist-remote-ip", "remote-cert-tls", "remote-cert-ku", "remote-cert-eku", "ns-cert-type",
+    "verify-x509-name", "peer-fingerprint", "cipher", "data-ciphers", "data-ciphers-fallback",
+    "ncp-ciphers", "ncp-disable", "auth", "key-direction", "key-method", "tls-version-min",
+    "tls-version-max", "tls-cipher", "tls-ciphersuites", "tls-groups", "tls-timeout",
+    "hand-window", "reneg-sec", "reneg-bytes", "reneg-pkts", "comp-lzo", "compress",
+    "allow-compression", "explicit-exit-notify", "tun-mtu", "tun-mtu-extra", "link-mtu",
+    "mssfix", "fragment", "mtu-disc", "keepalive", "ping", "ping-restart", "ping-exit",
+    "ping-timer-rem", "inactive", "connect-retry", "connect-retry-max", "connect-timeout",
+    "server-poll-timeout", "route", "route-ipv6", "route-nopull", "route-delay", "route-metric",
+    "pull-filter", "redirect-gateway", "topology", "tun-ipv6", "sndbuf", "rcvbuf", "verb",
+    "mute", "mute-replay-warnings", "replay-window", "auth-nocache", "fast-io", "nice",
+    "ignore-unknown-option", "block-outside-dns", "dhcp-option", "disable-dco", "auth-retry",
+}
+DATA_BLOCKS = {"ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2", "extra-certs"}
+
+
+def die(msg, code=1):
+    print(msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def read_stdin():
+    data = sys.stdin.buffer.read(MAX_INPUT + 1)
+    if len(data) > MAX_INPUT:
+        die("Input too large")
+    return data.decode("utf-8", errors="replace")
+
+
+def clean_note(s):
+    s = "".join(ch for ch in str(s) if ch.isprintable())
+    return s.strip()[:200]
+
+
+# --------------------------------------------------------------------------- hosts
+def split_block(text):
+    """-> (lines_before, lines_after). Aborts if the managed block is damaged."""
+    lines = text.splitlines()
+    b = [i for i, ln in enumerate(lines) if ln.strip() == BEGIN]
+    e = [i for i, ln in enumerate(lines) if ln.strip() == END]
+    if not b and not e:
+        return lines, []
+    if len(b) != 1 or len(e) != 1 or e[0] < b[0]:
+        die("Managed block in /etc/hosts is damaged - please check manually")
+    return lines[:b[0]], lines[e[0] + 1:]
+
+
+def strip_outside(lines, remove):
+    """Remove hostnames (now managed in the block) from foreign lines."""
+    if not remove:
+        return lines, 0
+    protected = set(PROTECTED_NAMES)
+    try:
+        hn = socket.gethostname().lower()
+        protected |= {hn, hn.split(".")[0]}
+    except OSError:
+        pass
+    out, changed = [], 0
+    for line in lines:
+        s = line.strip()
+        if not s or s.startswith("#"):
+            out.append(line)
+            continue
+        body, sep, comment = s.partition("#")
+        toks = body.split()
+        try:
+            ip = ipaddress.ip_address(toks[0])
+        except (ValueError, IndexError):
+            out.append(line)
+            continue
+        if ip.is_loopback:
+            out.append(line)
+            continue
+        names = [n for n in toks[1:]
+                 if n.lower() not in remove or n.lower() in protected or n.lower().startswith("ip6-")]
+        if names == toks[1:]:
+            out.append(line)
+            continue
+        changed += 1
+        if names:
+            out.append(f"{toks[0]}\t{' '.join(names)}" + (f"\t#{comment}" if sep else ""))
+    return out, changed
+
+
+def cmd_hosts_write():
+    try:
+        data = json.loads(read_stdin())
+        entries = data["entries"]
+        remove = {str(h).lower() for h in data.get("remove_outside", [])}
+        assert isinstance(entries, list) and len(entries) <= 5000
+    except Exception as ex:  # noqa: BLE001
+        die(f"Invalid input: {ex}")
+
+    block = []
+    for n, e in enumerate(entries, 1):
+        try:
+            ip = str(ipaddress.ip_address(str(e["ip"]).strip()))
+        except (ValueError, KeyError, TypeError):
+            die(f"Invalid IP, entry {n}: {e.get('ip')!r}")
+        hosts = [str(h).strip() for h in e.get("hosts", []) if str(h).strip()]
+        if not hosts:
+            die(f"No hostnames, entry {n}")
+        for h in hosts:
+            if not HOST_RE.match(h):
+                die(f"Invalid hostname, entry {n}: {h!r}")
+        line = f"{ip}\t{' '.join(hosts)}"
+        note = clean_note(e.get("note", ""))
+        if note:
+            line += f"\t# {note}"
+        if not e.get("enabled", True):
+            line = "#off " + line
+        block.append(line)
+    for h in remove:
+        if not HOST_RE.match(h):
+            die(f"Invalid hostname: {h!r}")
+
+    text = HOSTS.read_text(errors="replace")
+    before, after = split_block(text)
+    before, c1 = strip_outside(before, remove)
+    after, c2 = strip_outside(after, remove)
+    while before and not before[-1].strip():
+        before.pop()
+
+    new = "\n".join(before) + "\n\n" + BEGIN + "\n"
+    new += "".join(ln + "\n" for ln in block) + END + "\n"
+    rest = "\n".join(after).strip("\n")
+    if rest:
+        new += rest + "\n"
+
+    if not BACKUP.exists():
+        BACKUP.write_text(text)
+        os.chmod(BACKUP, 0o644)
+
+    st = HOSTS.stat()
+    tmp = HOSTS.with_name(".hosts.htb-tray.tmp")
+    try:
+        with open(tmp, "w") as f:
+            f.write(new)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, st.st_mode & 0o7777)
+        os.chown(tmp, st.st_uid, st.st_gid)
+        os.replace(tmp, HOSTS)
+    except OSError:
+        # e.g. /etc/hosts is a bind mount (container) -> write directly
+        tmp.unlink(missing_ok=True)
+        HOSTS.write_text(new)
+    msg = f"Entries saved: {len(block)}"
+    if c1 + c2:
+        msg += f"\nExternal lines cleaned: {c1 + c2}"
+    print(msg)
+
+
+# --------------------------------------------------------------------------- vpn
+def sanitize_ovpn(text):
+    out, dropped = [], []
+    data_block = skip_block = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if data_block:
+            if line.lower() == f"</{data_block}>":
+                out.append(f"</{data_block}>")
+                data_block = None
+            elif line:
+                if line.startswith("<") or not re.fullmatch(r"[A-Za-z0-9+/=:#\-. ]*", line):
+                    die(f"Unexpected content in block: <{data_block}>")
+                out.append(line)
+            continue
+        if skip_block:
+            if line.lower() == f"</{skip_block}>":
+                skip_block = None
+            continue
+        if not line or line[0] in "#;":
+            continue
+        m = re.fullmatch(r"<([A-Za-z0-9-]+)>", line)
+        if m:
+            tag = m.group(1).lower()
+            if tag in DATA_BLOCKS:
+                data_block = tag
+                out.append(f"<{tag}>")
+            else:
+                skip_block = tag
+                dropped.append(f"<{tag}>")
+            continue
+        name = line.split()[0].lower()
+        if name in ALLOWED and line.isprintable():
+            out.append(line)
+        else:
+            dropped.append(name)
+    if data_block or skip_block:
+        die("Incomplete block in the .ovpn file")
+    if not any(ln.split()[0] == "remote" for ln in out if not ln.startswith(("<", "-"))):
+        die("No 'remote' line in the .ovpn file")
+    return "\n".join(out) + "\n", dropped
+
+
+def openvpn_pids():
+    pids = []
+    for p in Path("/proc").iterdir():
+        if p.name.isdigit():
+            try:
+                if (p / "comm").read_text().strip() == "openvpn":
+                    pids.append(int(p.name))
+            except OSError:
+                pass
+    return pids
+
+
+def own_pid():
+    try:
+        pid = int(PIDF.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return pid if pid in openvpn_pids() else None
+
+
+def kill_pids(pids):
+    pids = [p for p in pids if p]
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    deadline = time.time() + 4
+    while time.time() < deadline and any(Path(f"/proc/{p}").exists() for p in pids):
+        time.sleep(0.1)
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    return len(pids)
+
+
+def cmd_vpn_stop(kill_all):
+    pids = openvpn_pids() if kill_all else [own_pid()]
+    n = kill_pids(pids)
+    PIDF.unlink(missing_ok=True)
+    print(f"OpenVPN processes stopped: {n}")
+
+
+def cmd_vpn_start(kill_others):
+    conf, dropped = sanitize_ovpn(read_stdin())
+    kill_pids(openvpn_pids() if kill_others else [own_pid()])
+
+    RUN_DIR.mkdir(mode=0o755, exist_ok=True)
+    os.chmod(RUN_DIR, 0o755)
+    fd = os.open(OVPN, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(conf)
+    with open(LOG, "w") as f:
+        f.write(f"htb-tray: start {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        if dropped:
+            f.write("htb-tray: removed directives (security): " + ", ".join(sorted(set(dropped))) + "\n")
+    os.chmod(LOG, 0o644)
+
+    cmd = ["openvpn", "--config", str(OVPN), "--script-security", "1",
+           "--daemon", "htb-tray", "--writepid", str(PIDF), "--log-append", str(LOG)]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    if p.returncode != 0:
+        die((p.stderr or p.stdout or "openvpn failed to start").strip() + f"\nLog: {LOG}")
+    for _ in range(30):
+        if PIDF.exists():
+            break
+        time.sleep(0.1)
+    try:
+        os.chmod(PIDF, 0o644)
+    except OSError:
+        pass
+    print("started" + (f" (removed: {', '.join(sorted(set(dropped)))})" if dropped else ""))
+
+
+# --------------------------------------------------------------------------- passwordless
+def caller_uid(env):
+    """UID of the user who invoked pkexec/sudo; never root."""
+    # sudo sets SUDO_UID itself (authoritative); pkexec clears the environment and sets PKEXEC_UID.
+    for var in ("SUDO_UID", "PKEXEC_UID"):
+        val = env.get(var, "")
+        if val:
+            if val.isascii() and val.isdigit() and int(val) != 0:
+                return int(val)
+            break
+    die("cannot determine calling user")
+
+
+def cmd_passwordless(enable):
+    try:
+        name = pwd.getpwuid(caller_uid(os.environ)).pw_name
+    except KeyError:
+        die("cannot determine calling user")
+    flag = "-a" if enable else "-d"
+    p = subprocess.run(["/usr/bin/gpasswd", flag, name, GROUP], capture_output=True, text=True,
+                       timeout=30, env={"PATH": os.environ["PATH"], "LC_ALL": "C"})
+    err = (p.stderr or p.stdout or "").strip()
+    if p.returncode != 0 and not (not enable and "is not a member" in err):
+        die(f"gpasswd failed: {err}")
+    print("passwordless on" if enable else "passwordless off")
+
+
+def main():
+    os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+    os.umask(0o022)
+    if os.geteuid() != 0:
+        die("Must run as root (sudo/pkexec)")
+    args = sys.argv[1:]
+    if args == ["hosts-write"]:
+        cmd_hosts_write()
+    elif args and args[0] == "vpn-start" and set(args[1:]) <= {"--kill-others"}:
+        cmd_vpn_start("--kill-others" in args)
+    elif args and args[0] == "vpn-stop" and set(args[1:]) <= {"--all"}:
+        cmd_vpn_stop("--all" in args)
+    elif args in (["passwordless", "on"], ["passwordless", "off"]):
+        cmd_passwordless(args[1] == "on")
+    else:
+        die(__doc__, 2)
+
+
+if __name__ == "__main__":
+    main()

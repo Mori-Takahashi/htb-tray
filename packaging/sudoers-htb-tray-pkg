@@ -1,0 +1,4 @@
+# htb-tray: members of group htb-tray may run the htb-tray root helper without
+# a password. The helper only allows fixed, validated actions.
+# Managed by the htb-tray package - do not edit.
+%htb-tray ALL=(root) NOPASSWD: /usr/lib/htb-tray/htb-tray-helper

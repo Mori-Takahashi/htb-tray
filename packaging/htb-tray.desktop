@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=HTB Tray
+Comment=Tray tool for HackTheBox: OpenVPN and /etc/hosts
+Comment[de]=Tray-Tool für HackTheBox: OpenVPN und /etc/hosts
+Exec=/usr/bin/htb-tray
+Icon=htb-tray
+Terminal=false
+Categories=Network;Utility;
+Keywords=HackTheBox;HTB;VPN;OpenVPN;hosts;

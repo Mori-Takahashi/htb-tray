@@ -1,0 +1,122 @@
+#!/bin/sh
+# postinst for htb-tray: system group, sudoers sanity check, migration of a legacy install.sh setup.
+set -e
+
+GROUP=htb-tray
+PKG_SUDOERS=/etc/sudoers.d/htb-tray-pkg
+INVALID_SUDOERS=/etc/sudoers.d/.htb-tray-pkg.invalid
+LEGACY_SUDOERS=/etc/sudoers.d/htb-tray
+LEGACY_HELPER=/usr/local/sbin/htb-tray-helper
+LEGACY_MARKER='htb-tray-helper - privilegierter Helfer'
+# Exactly the rule the legacy install.sh wrote: "<user> ALL=(root) NOPASSWD: /usr/local/sbin/htb-tray-helper"
+# with <user> a plain Debian user name - not a %group, user list, User_Alias or #uid.
+LEGACY_RULE='^[a-z_][a-z0-9_.-]*[$]?[[:space:]]+ALL=\(root\)[[:space:]]+NOPASSWD:[[:space:]]+/usr/local/sbin/htb-tray-helper$'
+
+ensure_group() {
+    if ! getent group "$GROUP" >/dev/null; then
+        addgroup --quiet --system "$GROUP"
+        return 0
+    fi
+    entry=$(getent group "$GROUP")
+    gid=$(echo "$entry" | cut -d: -f3)
+    if [ "$gid" -ge 1000 ] 2>/dev/null; then
+        echo "htb-tray: WARNING: group $GROUP already exists as a non-system group (gid $gid)." >&2
+        echo "htb-tray: its members get passwordless access to the htb-tray helper:" \
+            "$(echo "$entry" | cut -d: -f4)" >&2
+    fi
+}
+
+# A sudoers.d file that does not parse breaks sudo for everyone: move it out of the way
+# (sudo ignores files whose name contains a dot).
+check_pkg_sudoers() {
+    [ -e "$PKG_SUDOERS" ] || return 0
+    if ! out=$(visudo -cf "$PKG_SUDOERS" 2>&1); then
+        mv -f "$PKG_SUDOERS" "$INVALID_SUDOERS"
+        echo "htb-tray: WARNING: $PKG_SUDOERS failed 'visudo -c' and was moved to $INVALID_SUDOERS:" >&2
+        printf '%s\n' "$out" | sed 's/^/htb-tray:   visudo: /' >&2
+        echo "htb-tray: passwordless mode is disabled. Restore the packaged file with:" >&2
+        echo "htb-tray:   sudo apt-get install --reinstall -o Dpkg::Options::=--force-confmiss htb-tray" >&2
+    fi
+}
+
+# Rule lines of a sudoers file, trimmed (incl. CR): everything except blank lines and comments.
+# "#include"/"#includedir" are directives and "#1000" is a uid, so those count as (foreign) rules.
+rule_lines() {
+    awk '{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "") }
+         $0 == "" { next }
+         /^#(include|[0-9])/ { print; next }
+         /^#/ { next }
+         { print }' "$1"
+}
+
+migrate_legacy_sudoers() {
+    [ -f "$LEGACY_SUDOERS" ] && [ ! -L "$LEGACY_SUDOERS" ] || return 0
+    rules=$(rule_lines "$LEGACY_SUDOERS")
+    all_ours=yes
+    migrated=
+    # here-document instead of a pipe: the loop runs in this shell, so the variables survive
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if ! printf '%s\n' "$line" | grep -Eq "$LEGACY_RULE"; then
+            all_ours=no
+            continue
+        fi
+        user=${line%%[[:space:]]*}
+        id -u "$user" >/dev/null 2>&1 || continue  # rule for a user that no longer exists
+        if id -nG "$user" | tr ' ' '\n' | grep -qxF "$GROUP" || adduser --quiet "$user" "$GROUP"; then
+            migrated="$migrated $user"
+            MIGRATED=yes
+        else
+            echo "htb-tray: WARNING: could not add $user to group $GROUP." >&2
+            all_ours=no  # keep the legacy rule so $user does not lose access
+        fi
+    done <<EOF
+$rules
+EOF
+
+    if [ "$all_ours" != yes ]; then
+        echo "htb-tray: NOTICE: $LEGACY_SUDOERS contains rules not written by htb-tray (or a user could" >&2
+        echo "htb-tray: not be migrated); left unchanged." >&2
+        echo "htb-tray: please remove its htb-tray line manually (the package uses $PKG_SUDOERS)." >&2
+    elif [ ! -e "$PKG_SUDOERS" ]; then
+        echo "htb-tray: NOTICE: $PKG_SUDOERS is missing; keeping legacy $LEGACY_SUDOERS." >&2
+    else
+        rm -f "$LEGACY_SUDOERS"
+        echo "htb-tray: removed legacy $LEGACY_SUDOERS; users now in group $GROUP:${migrated:- (none)}" >&2
+    fi
+}
+
+remove_legacy_helper() {
+    if [ -f "$LEGACY_HELPER" ] && grep -qF "$LEGACY_MARKER" "$LEGACY_HELPER"; then
+        rm -f "$LEGACY_HELPER"
+        MIGRATED=yes
+        echo "htb-tray: removed legacy $LEGACY_HELPER." >&2
+    fi
+}
+
+migration_notice() {
+    [ "${MIGRATED:-}" = yes ] || return 0
+    echo "htb-tray: NOTICE: a legacy install.sh setup was migrated. Please:" >&2
+    echo "htb-tray:   1. quit the old running htb-tray (tray menu -> Quit, or: pkill -f htb-tray)," >&2
+    echo "htb-tray:   2. run /usr/bin/htb-tray --migrate as your normal user," >&2
+    echo "htb-tray:   3. log out and back in (users moved to group $GROUP:${migrated:- none}) -" >&2
+    echo "htb-tray:      group changes only apply to new login sessions." >&2
+}
+
+MIGRATED=
+case "$1" in
+    configure)
+        ensure_group
+        check_pkg_sudoers
+        migrate_legacy_sudoers
+        remove_legacy_helper
+        migration_notice
+        ;;
+    abort-upgrade | abort-remove | abort-deconfigure) ;;
+    *)
+        echo "postinst called with unknown argument '$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

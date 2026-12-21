@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>htb-tray</vendor>
+  <vendor_url>https://github.com/Mori-Takahashi/htb-tray</vendor_url>
+  <icon_name>htb-tray</icon_name>
+
+  <action id="io.github.mori-takahashi.htb-tray.helper">
+    <description>Run the htb-tray privileged helper</description>
+    <description xml:lang="de">Privilegierten Helfer von htb-tray ausführen</description>
+    <message>Authentication is required to change /etc/hosts, the VPN connection or the passwordless mode of htb-tray</message>
+    <message xml:lang="de">Zum Ändern von /etc/hosts, der VPN-Verbindung oder des passwortlosen Modus von htb-tray ist eine Authentifizierung erforderlich</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/htb-tray/htb-tray-helper</annotate>
+  </action>
+</policyconfig>

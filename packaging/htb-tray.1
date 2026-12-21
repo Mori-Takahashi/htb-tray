@@ -1,0 +1,61 @@
+.TH HTB\-TRAY 1 "December 2026" "htb-tray" "User Commands"
+.SH NAME
+htb\-tray \- manage OpenVPN connections and hosts entries from the system tray
+.SH SYNOPSIS
+.B htb\-tray
+.RI [ command ]
+.br
+.B htb\-tray add
+.I address host
+.RI [ alias ...]
+.RB [ \-p " ports" ]
+.RB [ \-n " note" ]
+.SH DESCRIPTION
+Run as a regular user. Without arguments, start the tray or display the hosts
+window of the running instance. The settings dialog controls automatic update
+checks, desktop integration and the optional passwordless helper.
+.SH COMMANDS
+.TP
+.B hosts
+Show the hosts window.
+.TP
+.B add
+Open the quick add dialog. With arguments, add or merge an entry directly.
+By default a single name gains the .htb suffix and additional short names
+become subdomains. Ports are stored as comments.
+.TP
+.B list
+Print managed entries. Disabled entries start with a hash sign.
+.TP
+.B ip
+Print the first detected tun or tap IPv4 address. Return status 1 if none is found.
+.TP
+.B \-\-migrate
+Update desktop integration and remove the legacy per-user launcher.
+Quit the old tray before migration.
+.TP
+.B \-\-version
+Print the installed version.
+.TP
+.B \-\-help
+Print usage information.
+.SH EXAMPLES
+.nf
+htb\-tray add 192.0.2.5 box dev \-p 80,443
+htb\-tray list
+.fi
+.SH FILES
+.TP
+.I ~/.config/htb-tray/config.json
+Settings, recent profile paths and the last used address. The configuration
+directory follows XDG_CONFIG_HOME.
+.TP
+.I /etc/hosts
+Contains the managed block. Adding an existing hostname can also remove
+conflicting entries outside the block.
+.TP
+.I /etc/hosts.htb-tray.bak
+Backup created on the first write.
+.SH SEE ALSO
+.BR hosts (5),
+.BR openvpn (8)

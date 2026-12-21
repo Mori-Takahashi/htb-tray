@@ -1,0 +1,18 @@
+Package: htb-tray
+Version: @VERSION@
+Architecture: all
+Maintainer: Mori-Takahashi <171941191+Mori-Takahashi@users.noreply.github.com>
+Installed-Size: @INSTALLED_SIZE@
+Depends: python3 (>= 3.11), python3-pyqt6, openvpn, iproute2, sudo, pkexec | policykit-1, adduser
+Recommends: xfconf
+Section: net
+Priority: optional
+Homepage: https://github.com/Mori-Takahashi/htb-tray
+Description: tray tool for HackTheBox VPN connections and /etc/hosts entries
+ htb-tray is a PyQt6 system tray application for Kali Linux. It starts and
+ stops HackTheBox OpenVPN connections, shows the VPN state and tun IP, and
+ manages a dedicated, clearly marked block of /etc/hosts entries.
+ .
+ Privileged actions go through a small root helper that only allows fixed,
+ validated operations. Members of the htb-tray group can run the helper
+ without a password via sudo; everyone else authenticates through polkit.

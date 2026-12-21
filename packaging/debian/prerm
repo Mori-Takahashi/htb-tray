@@ -1,0 +1,14 @@
+#!/bin/sh
+# prerm for htb-tray: drop bytecode caches Python wrote when the app ran as root,
+# so dpkg can remove /usr/lib/htb-tray cleanly.
+set -e
+
+case "$1" in
+    remove | upgrade | deconfigure | failed-upgrade)
+        if [ -d /usr/lib/htb-tray ]; then
+            find /usr/lib/htb-tray -depth -type d -name __pycache__ -exec rm -rf {} + || true
+        fi
+        ;;
+esac
+
+exit 0

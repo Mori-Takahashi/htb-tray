@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build dev image
+        run: docker build -q -t htb-tray-dev ci
+      - name: Lint and test
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src -e QT_QPA_PLATFORM=offscreen
+          htb-tray-dev sh -c "ruff check . && pytest -q"
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build dev image
+        run: docker build -q -t htb-tray-dev ci
+      - name: Build .deb and run lintian
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src htb-tray-dev
+          sh -c "packaging/build-deb.sh && lintian --fail-on error dist/*.deb"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  kali-install:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: deb
+          path: dist
+      - name: Install and test in Kali (amd64)
+        run: docker run --rm -v "$PWD:/src" kalilinux/kali-rolling bash /src/ci/kali-test.sh
+
+  # arm64 runners are free only for public repositories; skip while private.
+  # (the matrix context is unavailable in job-level "if", hence a separate job)
+  kali-install-arm64:
+    needs: package
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: deb
+          path: dist
+      - name: Install and test in Kali (arm64)
+        run: docker run --rm -v "$PWD:/src" kalilinux/kali-rolling bash /src/ci/kali-test.sh
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+          }
+      - name: Compile, self-test and package the Windows companion
+        shell: pwsh
+        run: ./windows/build.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: dist/*_windows_x64.exe
+          if-no-files-found: error
+
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 ci/privacy.py
+      - name: Scan commit history with redacted output
+        run: |
+          file=gitleaks_8.24.3_linux_x64.tar.gz
+          curl --fail --silent --show-error --location --proto '=https' \
+            "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/$file" -o "$RUNNER_TEMP/$file"
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --log-opts=--all .
