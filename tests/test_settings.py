@@ -120,3 +120,45 @@ def test_recurring_updates_follow_live_settings(tray, monkeypatch):
     tray.cfg["update_last_check"] = time.time()
     tray.update_timer.timeout.emit()
     assert checks == [False]
+
+
+def test_splash_preference_persists(tray):
+    dialog = SettingsDialog(tray)
+    assert dialog.cb_splash.isChecked()
+    dialog.cb_splash.setChecked(False)
+    dialog.accept()
+    assert not type(tray.cfg)()["show_splash"]
+
+
+def test_tools_without_hosts_or_vpn(tray, monkeypatch):
+    copied = []
+    monkeypatch.setattr("htb_tray.gui.tools.copy_text", copied.append)
+    tray.cfg["listener_port"] = 8123
+    tray.cfg["templates"] = [{"name": "mine", "cmd": "{host}"}]
+    tray.show_tools()
+    tools = tray.tools
+    assert tools.table.rowCount() == 9
+    tools.search.setText("netcat ipv4")
+    assert tools.table.rowCount() == 1
+    tools.search.returnPressed.emit()
+    assert copied == ["nc -nzv -w 2 127.0.0.1 8123"]
+    tray.show_tools(1)
+    assert tools.table.rowCount() == 5
+    tools.port.setValue(8080)
+    tools.table.cellClicked.emit(0, 1)
+    assert copied[-1].endswith("8080 127.0.0.1")
+    tools.search.setText("no match")
+    tools.search.returnPressed.emit()
+    assert len(copied) == 2
+    assert tray.cfg["listener_port"] == 8123
+    assert tray.cfg["templates"] == [{"name": "mine", "cmd": "{host}"}]
+    tools.close()
+
+
+def test_splash_closes_on_animation_end(app):
+    from htb_tray.gui.splash import Splash
+    splash = Splash()
+    splash.show()
+    assert splash.isVisible()
+    splash.motion.setCurrentTime(splash.motion.duration())
+    assert not splash.isVisible()

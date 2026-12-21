@@ -21,7 +21,7 @@ Oder manuell von der [Release-Seite](https://github.com/Mori-Takahashi/htb-tray/
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS
-sudo apt install ./htb-tray_1.0.0_all.deb
+sudo apt install ./htb-tray_2.0.0_all.deb
 htb-tray &
 ```
 
@@ -49,6 +49,8 @@ alten Regel `/etc/sudoers.d/htb-tray` in die Gruppe `htb-tray` und entfernt den 
 
 ## Bedienung
 
+![htb-tray 2.0 mit einer VPN-Testadresse und vier Beispielhosts](docs/dashboard-de.png)
+
 | Aktion | Wie |
 |---|---|
 | Hosts-Fenster | Linksklick aufs Tray-Icon |
@@ -64,7 +66,28 @@ alten Regel `/etc/sudoers.d/htb-tray` in die Gruppe `htb-tray` und entfernt den 
 | Auto-Reconnect | Einstellungen → „VPN bei Abbruch automatisch neu verbinden" (braucht passwortlosen Modus; 3 Versuche) |
 | Updates / Version | Rechtsklick → „Nach Updates suchen" / „Über htb-tray" |
 
-Das Hosts-Fenster zeigt oben die Verbindung (Profil und Dauer).
+Die Anzeige aktualisiert sich alle zwei Sekunden und zeigt die erste nutzbare IPv4-Adresse
+eines tun- oder tap-Adapters. Bei mehreren VPNs prüfe den angezeigten Adapternamen.
+Bei einer von htb-tray gestarteten Verbindung erscheinen auch Profil und Dauer.
+Den kurzen Startbildschirm kannst du unter **Einstellungen → Allgemein** ausschalten.
+
+### Tastenkürzel im Hosts-Fenster
+
+| Tasten | Aktion |
+|---|---|
+| Strg+I | Eigene VPN-IP kopieren |
+| Strg+K | Lokale Diagnose öffnen |
+| Alt+N / Alt+C | Nmap / Netcat öffnen |
+| Strg+L / Strg+N | Zum IP-Feld / Hostnamen springen |
+| Strg+Umschalt+L / Strg+, | VPN-Log / Einstellungen öffnen |
+
+Die Diagnose ist auch direkt über das Tray-Menü verfügbar. Die neun Vorlagen zeigen
+Hilfe, Version, lokale Schnittstellen oder einen einzelnen TCP-Port auf dem eigenen Rechner.
+Suche mit **Strg+F**. Ein Klick oder **Strg+1** bis **Strg+9** kopiert die entsprechende
+sichtbare Zeile. **Enter** im Suchfeld kopiert den ersten Treffer. Die App startet keine
+Befehle. Der Port kommt aus **Einstellungen → Vorlagen** und kann für die Dauer des
+Dialogs geändert werden. Zum manuellen Ausführen brauchst du das jeweilige Tool
+(Nmap bzw. OpenBSD Netcat für die IPv6-Variante).
 
 **Eingabe-Tricks** (im Hostnamen-Feld):
 
@@ -170,8 +193,11 @@ wird regulär angeboten. Für alte Skript-Installationen ist der oben beschriebe
 ## Windows 10/11 x64 (Vorschau)
 
 Lade den Windows-Installer und `SHA256SUMS` aus demselben [Release](https://github.com/Mori-Takahashi/htb-tray/releases).
-Vergleiche in PowerShell die Ausgabe von `Get-FileHash .\htb-tray_1.0.0_windows_x64.exe` mit der
+Vergleiche in PowerShell die Ausgabe von `Get-FileHash .\htb-tray_2.0.0_windows_x64.exe` mit der
 passenden Zeile. Starte die geprüfte Datei als normaler Benutzer. Der Installer ist nicht signiert.
+
+Ein Mittelklick auf das Tray-Icon kopiert die aktuelle VPN-IP. Unter „Copy local diagnostics“
+findest du Vorlagen für Nmap, Ncat und ipconfig.
 
 Die englische Windows-Version zeigt die IPv4-Adresse des ersten aktiven OpenVPN-, TAP-Windows-
 oder Wintun-Adapters und kopiert sie auf Klick. Das ist ein Hinweis auf einen aktiven Adapter,

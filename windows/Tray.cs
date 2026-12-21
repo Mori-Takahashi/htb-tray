@@ -44,6 +44,40 @@ internal sealed class Release
     }
 }
 
+internal sealed class Startup : Form
+{
+    readonly Timer dismiss = new Timer { Interval = 1050 };
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    public Startup(Version version)
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(380, 132);
+        BackColor = Color.FromArgb(20, 34, 53);
+        var accent = Color.FromArgb(168, 242, 56);
+        Controls.Add(new Panel { BackColor = accent, Height = 4, Dock = DockStyle.Bottom });
+        Controls.Add(new Label {
+            Text = "htb-tray", Font = new Font("Segoe UI", 22, FontStyle.Bold),
+            ForeColor = accent, AutoSize = true, Location = new Point(20, 19)
+        });
+        Controls.Add(new Label {
+            Text = "v" + version + "  /  Starting up...", Font = new Font("Consolas", 11),
+            ForeColor = Color.WhiteSmoke, AutoSize = true, Location = new Point(24, 78)
+        });
+        dismiss.Tick += delegate { Close(); };
+        Shown += delegate { dismiss.Start(); };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) dismiss.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
 internal sealed class Tray : ApplicationContext
 {
     const string Repo = "Mori-Takahashi/htb-tray";
@@ -60,9 +94,23 @@ internal sealed class Tray : ApplicationContext
     {
         http.DefaultRequestHeaders.UserAgent.ParseAdd("htb-tray/" + Current);
         var menu = new ContextMenuStrip();
-        menu.Items.Add("htb-tray " + Current).Enabled = false;
+        var title = menu.Items.Add("htb-tray  /  v" + Current);
+        title.BackColor = Color.FromArgb(20, 34, 53);
+        title.ForeColor = Color.FromArgb(168, 242, 56);
         menu.Items.Add(address);
-        address.Click += delegate { Try(() => Clipboard.SetText(ip)); };
+        address.Click += delegate { CopyAddress(); };
+        menu.Items.Add("Refresh VPN address", null, RefreshStatus);
+        menu.Items.Add(new ToolStripSeparator());
+        var tools = new ToolStripMenuItem("Copy local diagnostics");
+        foreach (string command in new[] {
+            "nmap --iflist", "nmap --version", "nmap --help",
+            "ncat --version", "ncat --help", "ipconfig /all"
+        })
+        {
+            string text = command;
+            tools.DropDownItems.Add(text, null, delegate { Try(() => Clipboard.SetText(text)); });
+        }
+        menu.Items.Add(tools);
         menu.Items.Add("Open OpenVPN GUI", null, OpenVpn);
         menu.Items.Add("Edit hosts (UAC)...", null, delegate {
             var system = Environment.SystemDirectory;
@@ -77,6 +125,9 @@ internal sealed class Tray : ApplicationContext
         menu.Items.Add("Exit", null, delegate { ExitThread(); });
         icon.ContextMenuStrip = menu;
         icon.DoubleClick += OpenVpn;
+        icon.MouseClick += delegate(object sender, MouseEventArgs e) {
+            if (e.Button == MouseButtons.Middle) CopyAddress();
+        };
         timer.Tick += RefreshStatus;
         RefreshStatus(null, EventArgs.Empty);
         icon.Visible = true;
@@ -87,6 +138,16 @@ internal sealed class Tray : ApplicationContext
     {
         try { action(); }
         catch (Exception ex) { MessageBox.Show(ex.Message, "htb-tray"); }
+    }
+
+    void CopyAddress()
+    {
+        RefreshStatus(null, EventArgs.Empty);
+        if (ip == null) return;
+        Try(() => {
+            Clipboard.SetText(ip);
+            icon.ShowBalloonTip(1500, "VPN address copied", ip, ToolTipIcon.Info);
+        });
     }
 
     void OpenVpn(object sender, EventArgs args)
@@ -171,7 +232,11 @@ internal sealed class Tray : ApplicationContext
         {
             if (!mutex.WaitOne(0)) return 0;
             Application.EnableVisualStyles();
-            Application.Run(new Tray());
+            using (var startup = new Startup(Current))
+            {
+                startup.Show();
+                Application.Run(new Tray());
+            }
         }
         return 0;
     }

@@ -146,3 +146,51 @@ def test_no_undo_after_import(win, monkeypatch):
     win.import_external()
     assert "192.0.2.50" in [e["ip"] for e in win.store.entries]
     assert win._undo is None and win.b_undo.isHidden()
+
+
+def test_live_ip_copy_and_disconnect(win):
+    copied = []
+    win.tray.copy_tun_ip = lambda: copied.append(win.tray.ip)
+    assert not win.b_copy.isEnabled()
+    win.tray.ip, win.tray.iface = "198.51.100.21", "tun0"
+    win.update_vpn()
+    win.b_copy.click()
+    assert copied == ["198.51.100.21"]
+    win.tray.ip = None
+    win.update_vpn()
+    assert "198.51.100.21" not in win.vpn_lbl.text()
+    assert not win.b_copy.isEnabled()
+    win.copy_vpn()
+    assert len(copied) == 1
+
+
+def test_filter_counts_and_empty_state(win):
+    win.table.selectRow(0)
+    assert win.b_del.isEnabled()
+    win.filter.setText("unmatched")
+    assert win.count.text() == "0 / 3"
+    assert not win.empty.isHidden() and not win.b_del.isEnabled()
+    win.filter.setText("a.htb")
+    assert win.count.text() == "1 / 3" and win.empty.isHidden()
+
+
+def test_add_clears_filter_to_reveal_new_entry(win):
+    win.filter.setText("a.htb")
+    win.ip.setText("192.0.2.40")
+    win.hosts.setText("delta")
+    win.quick_add()
+    assert not win.filter.text() and win.selected_rows() == [3]
+
+
+def test_keyboard_shortcuts_from_host_input(win):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    groups = []
+    win.tray.show_tools = lambda group=0: groups.append(group)
+    win.open()
+    QApplication.processEvents()
+    QTest.keyClick(win.hosts, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(win.hosts, Qt.Key.Key_N, Qt.KeyboardModifier.AltModifier)
+    QTest.keyClick(win.hosts, Qt.Key.Key_C, Qt.KeyboardModifier.AltModifier)
+    assert groups == [0, 1, 2]

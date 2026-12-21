@@ -11,6 +11,7 @@ from .. import core, updater
 from ..core import server_name
 from ..i18n import tr
 from . import theme
+from .splash import Splash
 from .tray import Tray
 from .update_dialog import UpdateDialog
 
@@ -45,6 +46,11 @@ def _run_gui(initial_cmd: str | None, selftest: bool) -> int:
     app.setApplicationName("htb-tray")
     app.setQuitOnLastWindowClosed(False)
     theme.apply(app)
+
+    if not selftest and not initial_cmd and core.Config()["show_splash"]:
+        splash = Splash()
+        splash.show()
+        app.processEvents()
 
     tray = Tray(auto_update=not selftest)
 

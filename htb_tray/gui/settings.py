@@ -15,12 +15,15 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
+    QWidget,
 )
 
-from .. import desktop, privileged
+from .. import __version__, desktop, privileged
 from ..i18n import tr, translate_helper
 from ..templates import DEFAULT_TEMPLATES, templates
+from .theme import Landscape
 
 LANGUAGES = ("auto", "de", "en")
 
@@ -54,12 +57,25 @@ class SettingsDialog(QDialog):
         self.cfg = tray.cfg
         self.first_run = first_run
         self.setWindowTitle(tr("settings.welcome") if first_run else tr("settings.title"))
-        self.resize(640, 640)
-        v = QVBoxLayout(self)
-        if first_run:
-            intro = QLabel(tr("settings.welcome_text"))
-            intro.setWordWrap(True)
-            v.addWidget(intro)
+        self.resize(640, 530)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 16, 16, 16)
+        outer.setSpacing(12)
+        header = Landscape()
+        title = QVBoxLayout(header)
+        title.setContentsMargins(16, 12, 16, 12)
+        title.addWidget(QLabel(self.windowTitle(), objectName="section"))
+        subtitle = tr("settings.welcome_text") if first_run else f"htb-tray   /   v{__version__}"
+        title.addWidget(QLabel(subtitle, objectName="muted"))
+        outer.addWidget(header)
+        tabs = QTabWidget()
+        outer.addWidget(tabs, 1)
+        general, commands = QWidget(), QWidget()
+        tabs.addTab(general, tr("settings.general"))
+        tabs.addTab(commands, tr("settings.templates"))
+        v = QVBoxLayout(general)
+        v.setContentsMargins(14, 14, 14, 14)
+        v.setSpacing(10)
         form = QFormLayout()
         v.addLayout(form)
 
@@ -88,6 +104,10 @@ class SettingsDialog(QDialog):
         self.cb_auto.setChecked(self.autostart_initial)
         v.addWidget(self.cb_auto)
 
+        self.cb_splash = QCheckBox(tr("settings.splash"))
+        self.cb_splash.setChecked(self.cfg["show_splash"])
+        v.addWidget(self.cb_splash)
+
         self.shortcut_state = desktop.shortcut_status()
         self.cb_short = QCheckBox(tr("settings.shortcut"))
         self.cb_short.setChecked(self.shortcut_state == "ours")
@@ -112,6 +132,9 @@ class SettingsDialog(QDialog):
         self.cb_recon.setToolTip(tr("settings.auto_reconnect_tip"))
         v.addWidget(self.cb_recon)
 
+        v.addStretch()
+        v = QVBoxLayout(commands)
+        v.setContentsMargins(14, 14, 14, 14)
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(self.cfg["listener_port"])
@@ -119,7 +142,6 @@ class SettingsDialog(QDialog):
         pf.addRow(tr("settings.port"), self.port)
         v.addLayout(pf)
 
-        v.addWidget(QLabel(f"<b>{tr('settings.templates')}</b>"))
         help_lbl = QLabel(tr("settings.templates_help"))
         help_lbl.setWordWrap(True)
         v.addWidget(help_lbl)
@@ -144,7 +166,8 @@ class SettingsDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
-        v.addWidget(bb)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
+        outer.addWidget(bb)
 
     # ---- templates table
     def add_row(self, name, cmd):
@@ -176,6 +199,7 @@ class SettingsDialog(QDialog):
         lang = self.lang.currentData()
         lang_changed = lang != cfg["language"]
         cfg["language"] = lang
+        cfg["show_splash"] = self.cb_splash.isChecked()
         cfg["htb_suffix"] = self.cb_suffix.isChecked()
         cfg["update_check"] = self.cb_update.isChecked()
         if self.cb_recon.isEnabled():
